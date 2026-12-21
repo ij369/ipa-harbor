@@ -1,0 +1,46 @@
+/* 首页 hero tagline：`<br />` 定行；`.tagline-keep` 内不断词（图标用 frontmatter hero.image） */
+.VPHome .VPHero p.tagline {
+  max-width: min(100%, 32rem) !important;
+  white-space: normal !important;
+  text-wrap: pretty;
+}
+
+@media (min-width: 640px) {
+  .VPHome .VPHero p.tagline {
+    max-width: min(100%, 36rem) !important;
+  }
+}
+
+.VPHome .VPHero .tagline-keep {
+  white-space: nowrap;
+}
+
+.VPHome .VPHero p.tagline:lang(zh),
+.VPHome .VPHero p.tagline:lang(zh-CN) {
+  word-break: keep-all;
+}
+
+@keyframes localeGateReveal {
+  to {
+    opacity: 1;
+  }
+}
+
+.locale-gate {
+  max-width: 36rem;
+  margin: 4rem auto;
+  text-align: center;
+}
+
+.locale-gate .locale-gate-hint {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--vp-c-text-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .locale-gate {
+    animation: none !important;
+    opacity: 1 !important;
+  }
+}
