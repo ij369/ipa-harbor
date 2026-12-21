@@ -1,0 +1,19 @@
+{
+  "name": "ipa-harbor-docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vitepress dev . --port 5190",
+    "build": "vitepress build .",
+    "preview": "vitepress preview . --port 5190"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.29",
+    "vitepress": "2.0.0-alpha.20",
+    "vue": "^3.5.43"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "packageManager": "pnpm@10.15.0"
+}

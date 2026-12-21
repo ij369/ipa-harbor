@@ -1,0 +1,104 @@
+{
+  "version": "2.8",
+  "children": [
+    {
+      "id": "og-artboard-en",
+      "type": "frame",
+      "x": 0,
+      "y": 0,
+      "width": 1200,
+      "height": 630,
+      "layout": "none",
+      "clip": true,
+      "fill": {
+        "type": "gradient",
+        "gradientType": "linear",
+        "rotation": 135,
+        "colors": [
+          { "color": "#FAFCFF", "position": 0 },
+          { "color": "#F3F8FE", "position": 0.55 },
+          { "color": "#E6F0FC", "position": 1 }
+        ]
+      },
+      "children": [
+        {
+          "id": "hero-row",
+          "type": "frame",
+          "x": 80,
+          "y": 191,
+          "width": 1040,
+          "height": 248,
+          "layout": "horizontal",
+          "gap": 72,
+          "alignItems": "center",
+          "children": [
+            {
+              "id": "copy-block-en",
+              "type": "frame",
+              "width": 720,
+              "layout": "vertical",
+              "gap": 32,
+              "alignItems": "start",
+              "children": [
+                {
+                  "id": "title-en",
+                  "type": "text",
+                  "content": "IPA Harbor",
+                  "fontFamily": "Noto Sans",
+                  "fontSize": 68,
+                  "fontWeight": "700",
+                  "letterSpacing": -2,
+                  "fill": "#0F172A",
+                  "textGrowth": "auto"
+                },
+                {
+                  "id": "taglines-en",
+                  "type": "frame",
+                  "layout": "vertical",
+                  "gap": 14,
+                  "alignItems": "start",
+                  "children": [
+                    {
+                      "id": "tagline-row1-en",
+                      "type": "text",
+                      "content": "Open-source, self-hosted web UI for",
+                      "fontFamily": "Noto Sans",
+                      "fontSize": 32,
+                      "fontWeight": "500",
+                      "fill": "#334155",
+                      "textGrowth": "fixed-width",
+                      "width": 720
+                    },
+                    {
+                      "id": "tagline-row2-en",
+                      "type": "text",
+                      "content": "searching, downloading & installing iOS apps",
+                      "fontFamily": "Noto Sans",
+                      "fontSize": 32,
+                      "fontWeight": "500",
+                      "fill": "#334155",
+                      "textGrowth": "fixed-width",
+                      "width": 720
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "app-icon-en",
+              "type": "rectangle",
+              "width": 248,
+              "height": 248,
+              "cornerRadius": 55,
+              "fill": {
+                "type": "image",
+                "url": "./logo-app-icon.png",
+                "mode": "contain"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
