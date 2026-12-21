@@ -2,7 +2,7 @@ const { enrichUserData } = require('../../utils/userRegion');
 const { parseIpatoolOutput } = require('../../utils/ipatoolOutput');
 const { clearIpatoolAccountCache } = require('../../utils/ipatoolAccount');
 const { sendSuccess, sendError } = require('../../utils/apiResponse');
-const { IPATOOL_PATH, execIpatool } = require('../../utils/ipatoolExec');
+const { getIpatoolPath, execIpatool } = require('../../utils/ipatoolExec');
 
 /** 首次登录可能较慢（SAP 初始化），适当延长超时 */
 const LOGIN_TIMEOUT_MS = 600000;
@@ -81,7 +81,7 @@ async function loginHandler(req, res) {
             loginArgs.push('--auth-code', twoFactor);
         }
 
-        console.log(`执行登录命令: ${IPATOOL_PATH} auth login -e ${email} -p ***${twoFactor ? ' --auth-code ***' : ''}`);
+        console.log(`执行登录命令: ${getIpatoolPath()} auth login -e ${email} -p ***${twoFactor ? ' --auth-code ***' : ''}`);
 
         try {
             const result = await executeIpatool(loginArgs, LOGIN_TIMEOUT_MS);

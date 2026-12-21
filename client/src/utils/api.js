@@ -357,6 +357,20 @@ export async function clearAllTasks() {
 }
 
 /**
+ * 获取下载缓存概况（条目数、占用大小、进行中的下载任务数）
+ */
+export async function getDownloadCacheInfo() {
+    return apiRequest('/v1/dl-manager/cache');
+}
+
+/**
+ * 取消所有进行中的下载任务并清理下载缓存
+ */
+export async function clearDownloadCache() {
+    return apiRequest('/v1/dl-manager/cache', { method: 'DELETE' });
+}
+
+/**
  * 当前是否可用 OTA 安装（HTTPS + 本地开关）
  */
 export function canUseOtaInstall() {
@@ -418,8 +432,32 @@ export async function getAdminStatus() {
 /**
  * 检查 ipa-harbor 是否有新版本
  */
-export async function checkAppUpdate() {
-    return apiRequest('/v1/admin/check-update');
+export async function checkAppUpdate(refresh = false) {
+    return apiRequest(`/v1/admin/check-update${refresh ? '?refresh=1' : ''}`);
+}
+
+/**
+ * 获取 ipatool 内核版本及最新 Release
+ * @param {boolean} refresh - 跳过服务端缓存重新检测
+ * @param {boolean} timeline - 同时返回从内置版本到最新提交的 commit 时间线
+ */
+export async function getIpatoolCoreStatus(refresh = false, timeline = false) {
+    const query = [refresh && 'refresh=1', timeline && 'timeline=1'].filter(Boolean).join('&');
+    return apiRequest(`/v1/admin/ipatool-core${query ? `?${query}` : ''}`);
+}
+
+/**
+ * 更新 ipatool 内核至最新 Release
+ */
+export async function updateIpatoolCore() {
+    return apiRequest('/v1/admin/ipatool-core/update', { method: 'POST' });
+}
+
+/**
+ * 恢复镜像内置的 ipatool
+ */
+export async function restoreIpatoolCore() {
+    return apiRequest('/v1/admin/ipatool-core/restore', { method: 'POST' });
 }
 
 /**

@@ -61,7 +61,15 @@ function getLatestReleaseTag(tags) {
     return releaseTags[0] || null;
 }
 
+/** 取指定 tag 的发布（推送）时间 */
+function getTagPublishedAt(tags, version) {
+    const normalized = String(version || '').trim().replace(/^v/i, '');
+    const tag = tags.find((item) => String(item?.name || '').replace(/^v/i, '') === normalized);
+    return tag?.tag_last_pushed || tag?.last_updated || null;
+}
+
 module.exports = {
+    getTagPublishedAt,
     DOCKER_HUB_TAGS_URL,
     isReleaseTag,
     parseSemver,

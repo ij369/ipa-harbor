@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
     Accordion,
     AccordionDetails,
@@ -26,6 +26,7 @@ import {
     ExpandMore,
     InfoOutlined,
     Logout,
+    Restore,
     SystemUpdateAlt,
 } from '@mui/icons-material';
 import { useTranslation } from 'react-i18next';
@@ -35,12 +36,24 @@ import AdminChangePassword from '../components/AdminChangePassword';
 import PasskeyManager from '../components/PasskeyManager';
 import AddToHomeScreenGuide from '../components/AddToHomeScreenGuide';
 import LanHttpsManager from '../components/LanHttpsManager';
+import DownloadCacheManager from '../components/DownloadCacheManager';
 import Dialog from '../components/Dialog';
 import FilenameTemplateEditor from '../components/FilenameTemplateEditor';
+import UpdateCheckDialog from '../components/UpdateCheckDialog';
+import { getIpatoolCoreProgressLabel } from '../utils/ipatoolCoreProgress';
 import { useJoyDown } from '../hooks/useJoyMedia';
 import { useAppSession } from '../contexts/AppContext';
 import { useAdmin } from '../contexts/AdminContext';
-import { updateAdminSettings, isRateLimitError, checkAppUpdate, revokeAuth, resolveClientErrorMessage } from '../utils/api';
+import {
+    updateAdminSettings,
+    isRateLimitError,
+    revokeAuth,
+    resolveClientErrorMessage,
+    getIpatoolCoreStatus,
+    updateIpatoolCore,
+    restoreIpatoolCore,
+} from '../utils/api';
+import { resolveApiErrorDetail } from '../utils/resolveApiMessage';
 import {
     cloneTemplate,
     DEFAULT_DOWNLOAD_FILENAME_TEMPLATE,
@@ -51,6 +64,7 @@ import { normalizeLanguageCode } from '../i18n';
 import { isOtaSecureContext, useOtaInstallPreference } from '../utils/otaInstallPreference';
 import { useLoadAppScreenshotsPreference } from '../utils/appScreenshotsPreference';
 import Swal from 'sweetalert2';
+import { CommitChip, SourceBuildChip } from '../components/CoreBadges';
 
 const scrollSx = {
     flex: 1,
@@ -153,6 +167,17 @@ function TablerDockerIcon({ sx }) {
     );
 }
 
+function showSuccessToast(title) {
+    Swal.fire({
+        icon: 'success',
+        title,
+        timer: 1500,
+        toast: true,
+        position: 'top',
+        showConfirmButton: false,
+    });
+}
+
 function Settings() {
     const { t, i18n } = useTranslation();
     const navigate = useNavigate();
@@ -165,6 +190,7 @@ function Settings() {
         isExpiringSoon,
         appVersion: harborAppVersion,
         ipatoolVersion: harborIpatoolVersion,
+        updateIpatoolVersion,
     } = useAdmin();
     const [language, setLanguage] = useState(normalizeLanguageCode(i18n.language));
     const [logoutLoading, setLogoutLoading] = useState(false);
@@ -172,8 +198,12 @@ function Settings() {
     const [adminAccountExpanded, setAdminAccountExpanded] = useState(false);
     const [appleIdExpanded, setAppleIdExpanded] = useState(false);
     const [appVersion, setAppVersion] = useState('');
-    const [versionDetailExpanded, setVersionDetailExpanded] = useState(false);
-    const [checkingUpdate, setCheckingUpdate] = useState(false);
+    const [updateDialogOpen, setUpdateDialogOpen] = useState(false);
+    const [ipatoolCore, setIpatoolCore] = useState(null);
+    // 'update' | 'restore' | null
+    const [ipatoolCoreAction, setIpatoolCoreAction] = useState(null);
+    // 内核更新进度：由服务端通过 WebSocket 推送
+    const [ipatoolCoreProgress, setIpatoolCoreProgress] = useState(null);
     const [otaInstallEnabled, setOtaInstallEnabled] = useOtaInstallPreference();
     const [loadAppScreenshotsEnabled, setLoadAppScreenshotsEnabled] = useLoadAppScreenshotsPreference();
     const otaSecureContext = isOtaSecureContext();
@@ -244,6 +274,110 @@ function Settings() {
         }
     }, [harborAppVersion]);
 
+    // 内核检测失败时静默，仍展示 status 返回的版本号
+    const loadIpatoolCore = useCallback(async (refresh = false, timeline = false) => {
+        try {
+            const response = await getIpatoolCoreStatus(refresh, timeline);
+            if (response.success && response.data) {
+                setIpatoolCore(response.data);
+            }
+        } catch (error) {
+            console.warn('获取 ipatool 内核状态失败:', error);
+        }
+    }, []);
+
+    useEffect(() => {
+        loadIpatoolCore();
+    }, [loadIpatoolCore]);
+
+    useEffect(() => {
+        const handleProgress = (event) => setIpatoolCoreProgress(event.detail || null);
+        window.addEventListener('ipatool-core-progress', handleProgress);
+        return () => window.removeEventListener('ipatool-core-progress', handleProgress);
+    }, []);
+
+    const applyIpatoolCoreStatus = (data) => {
+        if (!data) {
+            return;
+        }
+        setIpatoolCore(data);
+        updateIpatoolVersion(data.current?.version);
+    };
+
+    // 标题已说明失败，正文只展示原因，避免“更新失败: 更新失败”式重复
+    const resolveIpatoolCoreErrorText = (error) => (
+        error?.errorCode
+            ? resolveApiErrorDetail({ errorCode: error.errorCode, error: error.backendError })
+            : ''
+    ) || resolveClientErrorMessage(error);
+
+    const handleIpatoolCoreUpdate = async () => {
+        const latestVersion = ipatoolCore?.latest?.version;
+        if (!latestVersion) {
+            return;
+        }
+
+        setIpatoolCoreProgress(null);
+        setIpatoolCoreAction('update');
+
+        try {
+            const response = await updateIpatoolCore();
+            applyIpatoolCoreStatus(response.data);
+            showSuccessToast(t('ui.ipatoolCoreUpdated', { version: response.data?.current?.displayVersion || latestVersion }));
+        } catch (error) {
+            loadIpatoolCore();
+
+            if (isRateLimitError(error)) {
+                return;
+            }
+
+            Swal.fire({
+                icon: 'error',
+                title: t('ui.ipatoolCoreUpdateFailed'),
+                text: resolveIpatoolCoreErrorText(error),
+                confirmButtonText: t('ui.confirm'),
+            });
+        } finally {
+            setIpatoolCoreAction(null);
+            setIpatoolCoreProgress(null);
+        }
+    };
+
+    const handleIpatoolCoreRestore = async () => {
+        const result = await Swal.fire({
+            icon: 'question',
+            title: t('ui.ipatoolCoreRestoreConfirm'),
+            showCancelButton: true,
+            confirmButtonText: t('ui.confirm'),
+            cancelButtonText: t('ui.cancel'),
+        });
+
+        if (!result.isConfirmed) {
+            return;
+        }
+
+        setIpatoolCoreAction('restore');
+
+        try {
+            const response = await restoreIpatoolCore();
+            applyIpatoolCoreStatus(response.data);
+            showSuccessToast(t('ui.ipatoolCoreRestored'));
+        } catch (error) {
+            if (isRateLimitError(error)) {
+                return;
+            }
+
+            Swal.fire({
+                icon: 'error',
+                title: t('ui.ipatoolCoreRestoreFailed'),
+                text: resolveIpatoolCoreErrorText(error),
+                confirmButtonText: t('ui.confirm'),
+            });
+        } finally {
+            setIpatoolCoreAction(null);
+        }
+    };
+
     const markDirty = () => setDirty(true);
 
     const handleLanguageChange = (lng) => {
@@ -283,70 +417,6 @@ function Settings() {
             });
         } finally {
             setVersionMetadataRefreshSaving(false);
-        }
-    };
-
-    const buildGithubLinksHtml = (harborGithubUrl, ipatoolGithubUrl) => `
-        <p style="margin: 12px 0 8px; font-size: 14px;">${t('ui.reportIssueHint')}</p>
-        <p style="margin: 0; font-size: 14px; line-height: 1.8;">
-            <a href="${harborGithubUrl}" target="_blank" rel="noopener noreferrer">${t('ui.harborGithub')}</a><br/>
-            <a href="${ipatoolGithubUrl}" target="_blank" rel="noopener noreferrer">${t('ui.ipatoolGithub')}</a>
-        </p>
-    `;
-
-    const handleCheckUpdate = async () => {
-        setCheckingUpdate(true);
-
-        try {
-            const response = await checkAppUpdate();
-            const data = response.data;
-
-            if (data?.currentVersion) {
-                setAppVersion(data.currentVersion);
-            }
-
-            const linksHtml = buildGithubLinksHtml(
-                data.harborGithubUrl,
-                data.ipatoolGithubUrl
-            );
-
-            if (data.isLatest) {
-                await Swal.fire({
-                    icon: 'success',
-                    title: t('ui.alreadyLatestVersion', { version: data.currentVersion }),
-                    html: linksHtml,
-                    confirmButtonText: t('ui.confirm'),
-                });
-                return;
-            }
-
-            await Swal.fire({
-                icon: 'info',
-                title: t('ui.updateAvailable', {
-                    latest: data.latestVersion,
-                    current: data.currentVersion,
-                }),
-                html: `
-                    <p style="margin: 0 0 8px; font-size: 14px;">
-                        <a href="${data.dockerHubUrl}" target="_blank" rel="noopener noreferrer">${t('ui.viewDockerTags')}</a>
-                    </p>
-                    ${linksHtml}
-                `,
-                confirmButtonText: t('ui.confirm'),
-            });
-        } catch (error) {
-            if (isRateLimitError(error)) {
-                return;
-            }
-
-            await Swal.fire({
-                icon: 'error',
-                title: t('ui.updateCheckFailed'),
-                text: resolveClientErrorMessage(error),
-                confirmButtonText: t('ui.confirm'),
-            });
-        } finally {
-            setCheckingUpdate(false);
         }
     };
 
@@ -759,37 +829,70 @@ function Settings() {
                                             <Typography level="body-sm" sx={{ fontWeight: 'md' }}>
                                                 IPA Harbor
                                             </Typography>
-                                            <Typography
-                                                level="body-xs"
-                                                role="button"
-                                                tabIndex={0}
-                                                sx={{
-                                                    color: 'text.tertiary',
-                                                    cursor: 'pointer',
-                                                    userSelect: 'none',
-                                                }}
-                                                onClick={() => setVersionDetailExpanded((expanded) => !expanded)}
-                                                onKeyDown={(event) => {
-                                                    if (event.key === 'Enter' || event.key === ' ') {
-                                                        event.preventDefault();
-                                                        setVersionDetailExpanded((expanded) => !expanded);
-                                                    }
-                                                }}
-                                            >
+                                            <Typography level="body-xs" sx={{ color: 'text.tertiary' }}>
                                                 {t('ui.currentVersion')}：
                                                 {appVersion ? `v${appVersion}` : '—'}
-                                                {versionDetailExpanded ? (
-                                                    <Box
-                                                        component="span"
-                                                        sx={{
-                                                            color: 'neutral.400',
-                                                        }}
-                                                    >
-                                                        {' '}
-                                                        (ipatool: {harborIpatoolVersion || '—'})
-                                                    </Box>
-                                                ) : null}
                                             </Typography>
+                                            <Stack
+                                                direction="row"
+                                                alignItems="center"
+                                                flexWrap="wrap"
+                                                columnGap={0.75}
+                                                rowGap={0.25}
+                                                sx={{ minWidth: 0 }}
+                                            >
+                                                <Typography level="body-xs" sx={{ color: 'text.tertiary' }}>
+                                                    {t('ui.coreVersion')}：
+                                                    {ipatoolCore?.current?.displayVersion || harborIpatoolVersion
+                                                        ? `v${ipatoolCore?.current?.displayVersion || harborIpatoolVersion}`
+                                                        : '—'}
+                                                </Typography>
+                                                {ipatoolCore?.current?.sourceBuild && <SourceBuildChip />}
+                                                <CommitChip
+                                                    shortCommit={ipatoolCore?.current?.shortCommit}
+                                                    commitUrl={ipatoolCore?.current?.commitUrl}
+                                                />
+                                                {ipatoolCore?.updateAvailable ? (
+                                                    <Button
+                                                        variant="soft"
+                                                        color="primary"
+                                                        size="sm"
+                                                        loading={ipatoolCoreAction === 'update'}
+                                                        loadingPosition="start"
+                                                        disabled={Boolean(ipatoolCoreAction)}
+                                                        onClick={handleIpatoolCoreUpdate}
+                                                        sx={{ minHeight: 22, py: 0, px: 1, fontSize: '12px' }}
+                                                    >
+                                                        {ipatoolCoreAction === 'update'
+                                                            ? getIpatoolCoreProgressLabel(t, ipatoolCoreProgress)
+                                                            : t('ui.ipatoolCoreUpdateTo', { version: ipatoolCore.latest.version })}
+                                                    </Button>
+                                                ) : ipatoolCore?.latest ? (
+                                                    <Typography level="body-xs" sx={{ color: 'text.tertiary' }}>
+                                                        · {t('ui.ipatoolCoreLatest')}
+                                                    </Typography>
+                                                ) : null}
+                                                {ipatoolCore?.canRestore && (
+                                                    <Tooltip
+                                                        title={t('ui.ipatoolCoreRestore')}
+                                                        variant="outlined"
+                                                        placement="top"
+                                                        arrow
+                                                    >
+                                                        <IconButton
+                                                            variant="plain"
+                                                            color="neutral"
+                                                            size="sm"
+                                                            aria-label={t('ui.ipatoolCoreRestore')}
+                                                            disabled={Boolean(ipatoolCoreAction)}
+                                                            onClick={handleIpatoolCoreRestore}
+                                                            sx={{ '--IconButton-size': '22px', minWidth: 22, minHeight: 22 }}
+                                                        >
+                                                            <Restore sx={{ fontSize: 16 }} />
+                                                        </IconButton>
+                                                    </Tooltip>
+                                                )}
+                                            </Stack>
                                         </Stack>
 
                                         <Stack direction="row" alignItems="center" gap={0.25} sx={{ flexShrink: 0 }}>
@@ -823,18 +926,28 @@ function Settings() {
                                         variant="outlined"
                                         color="neutral"
                                         size="sm"
-                                        loading={checkingUpdate}
-                                        disabled={checkingUpdate}
-                                        onClick={handleCheckUpdate}
+                                        onClick={() => setUpdateDialogOpen(true)}
                                         startDecorator={<SystemUpdateAlt />}
                                         sx={{ flexShrink: 0, alignSelf: { xs: 'stretch', sm: 'center' } }}
                                     >
-                                        {checkingUpdate ? t('ui.checkingUpdates') : t('ui.checkForUpdates')}
+                                        {t('ui.checkForUpdates')}
                                     </Button>
                                 </Stack>
                             </Box>
                         </Stack>
                     </Sheet>
+
+                    <UpdateCheckDialog
+                        isOpen={updateDialogOpen}
+                        onClose={() => setUpdateDialogOpen(false)}
+                        onHarborVersion={setAppVersion}
+                        ipatoolCore={ipatoolCore}
+                        onRefreshCore={loadIpatoolCore}
+                        onUpdateCore={handleIpatoolCoreUpdate}
+                        onRestoreCore={handleIpatoolCoreRestore}
+                        coreAction={ipatoolCoreAction}
+                        coreProgress={ipatoolCoreProgress}
+                    />
 
                     <Sheet variant="outlined" sx={sectionSx}>
                         <Stack
@@ -1008,6 +1121,8 @@ function Settings() {
                             />
                         </Stack>
                     </Sheet>
+
+                    <DownloadCacheManager />
 
                     <LanHttpsManager />
 

@@ -88,6 +88,14 @@ export const AdminProvider = ({ children }) => {
         }));
     }, []);
 
+    // ipatool 内核热更新/恢复后同步版本号
+    const updateIpatoolVersion = useCallback((ipatoolVersion) => {
+        setAdminState((prev) => ({
+            ...prev,
+            ipatoolVersion: ipatoolVersion || null,
+        }));
+    }, []);
+
     // 管理员登录
     const login = useCallback(async (username, password) => {
         try {
@@ -186,6 +194,7 @@ export const AdminProvider = ({ children }) => {
         beginPostSetupFlow,
         endPostSetupFlow,
         updateAppSettings,
+        updateIpatoolVersion,
         getFormattedExpiresAt,
         isExpiringSoon,
     }), [
@@ -199,6 +208,7 @@ export const AdminProvider = ({ children }) => {
         beginPostSetupFlow,
         endPostSetupFlow,
         updateAppSettings,
+        updateIpatoolVersion,
         getFormattedExpiresAt,
         isExpiringSoon,
     ]);

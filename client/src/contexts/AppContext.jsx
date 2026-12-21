@@ -375,6 +375,10 @@ export function AppDownloadProvider({ children }) {
                             break;
                         }
 
+                        case 'ipatool-core-progress':
+                            window.dispatchEvent(new CustomEvent('ipatool-core-progress', { detail: message.data }));
+                            break;
+
                         case 'pong':
                             break;
 

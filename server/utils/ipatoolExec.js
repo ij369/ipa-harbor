@@ -5,7 +5,19 @@ const { KEYCHAIN_PASSPHRASE } = require('../config/keychain');
 
 const execFileAsync = promisify(execFile);
 
-const IPATOOL_PATH = path.join(__dirname, '../bin/ipatool');
+/** 镜像内置的 ipatool，只读使用，热更新不会覆盖它 */
+const BUNDLED_IPATOOL_PATH = path.join(__dirname, '../bin/ipatool');
+
+/** 当前生效的 ipatool 路径：默认内置，热更新后指向 data 卷内的副本 */
+let activeIpatoolPath = BUNDLED_IPATOOL_PATH;
+
+function getIpatoolPath() {
+    return activeIpatoolPath;
+}
+
+function setIpatoolPath(binPath) {
+    activeIpatoolPath = binPath || BUNDLED_IPATOOL_PATH;
+}
 
 /** Linux Docker 无 GUI keyring 时避免 dbus 阻塞 */
 const IPATOOL_EXEC_ENV = {
@@ -37,7 +49,7 @@ function execIpatool(args, options = {}) {
 
     return new Promise((resolve) => {
         execFile(
-            IPATOOL_PATH,
+            getIpatoolPath(),
             appendCommonArgs(args),
             { timeout, env, maxBuffer },
             (error, stdout, stderr) => {
@@ -51,23 +63,33 @@ function execIpatool(args, options = {}) {
     });
 }
 
+/**
+ * 执行指定二进制的 --version 并解析版本号（失败时抛错）
+ * @param {string} binPath
+ * @returns {Promise<string>}
+ */
+async function readIpatoolVersion(binPath) {
+    const { stdout, stderr } = await execFileAsync(binPath, ['--version'], {
+        env: IPATOOL_EXEC_ENV,
+        timeout: 15000,
+        maxBuffer: 8192,
+    });
+    const line = (stdout || stderr || '').trim().split('\n').find(Boolean) || '';
+    const version = line.match(/version\s+(\S+)/i)?.[1] || line || null;
+    if (!version) {
+        throw new Error('empty version');
+    }
+    return version;
+}
+
 /** @type {string | null} 启动时探测 ipatool --version 后缓存 */
 let ipatoolVersion = null;
 
 async function probeIpatoolVersion() {
     try {
-        const { stdout, stderr } = await execFileAsync(IPATOOL_PATH, ['--version'], {
-            env: IPATOOL_EXEC_ENV,
-            timeout: 15000,
-            maxBuffer: 8192,
-        });
-        const line = (stdout || stderr || '').trim().split('\n').find(Boolean) || '';
-        ipatoolVersion = line.match(/version\s+(\S+)/i)?.[1] || line || null;
+        ipatoolVersion = await readIpatoolVersion(getIpatoolPath());
         if (process.env.ENABLE_MORE_LOGS === 'true') {
             console.log('\x1b[32mipatool -v:\x1b[33m', ipatoolVersion, '\x1b[0m');
-        }
-        if (!ipatoolVersion) {
-            throw new Error('empty version');
         }
     } catch {
         ipatoolVersion = null;
@@ -81,9 +103,12 @@ function getIpatoolVersion() {
 }
 
 module.exports = {
-    IPATOOL_PATH,
+    BUNDLED_IPATOOL_PATH,
     IPATOOL_EXEC_ENV,
+    getIpatoolPath,
+    setIpatoolPath,
     execIpatool,
+    readIpatoolVersion,
     probeIpatoolVersion,
     getIpatoolVersion,
 };

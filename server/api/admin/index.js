@@ -9,6 +9,11 @@ const logoutHandler = require('./logout');
 const statusHandler = require('./status');
 const checkUpdateHandler = require('./checkUpdate');
 const updateSettingsHandler = require('./settings');
+const {
+    getIpatoolCoreHandler,
+    updateIpatoolCoreHandler,
+    restoreIpatoolCoreHandler,
+} = require('./ipatoolCore');
 const { authRouter: passkeyAuthRouter, manageRouter: passkeyManageRouter } = require('./passkey');
 const {
     getLanHttpsHandler,
@@ -27,6 +32,9 @@ router.post('/logout', authenticateToken, logoutHandler); // 管理员退出登�
 router.get('/status', optionalAuth, statusHandler);       // 获取登录状态
 router.get('/check-update', optionalAuth, checkUpdateHandler); // 检查 ipa-harbor 新版本
 router.put('/settings', authenticateToken, updateSettingsHandler); // 更新应用设置
+router.get('/ipatool-core', authenticateToken, getIpatoolCoreHandler); // ipatool 内核版本及最新 Release
+router.post('/ipatool-core/update', authenticateToken, updateIpatoolCoreHandler); // 热更新 ipatool 内核
+router.post('/ipatool-core/restore', authenticateToken, restoreIpatoolCoreHandler); // 恢复内置 ipatool
 router.get('/lan-https', optionalAuth, getLanHttpsHandler); // 获取 LAN HTTPS 状态
 router.get('/lan-https/ca.crt', authenticateToken, downloadCaCertHandler); // 下载 LAN HTTPS CA 证书
 router.put('/lan-https', authenticateToken, updateLanHttpsHandler); // 更新 LAN HTTPS 配置

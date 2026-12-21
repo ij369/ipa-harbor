@@ -22,7 +22,8 @@ const passkeyService = require('./utils/passkeyService');
 const certService = require('./utils/certService');
 const httpsManager = require('./utils/httpsManager');
 const lanConfig = require('./utils/lanConfig');
-const { probeIpatoolVersion } = require('./utils/ipatoolExec');
+const { getIpatoolPath } = require('./utils/ipatoolExec');
+const { initIpatoolCore } = require('./utils/ipatoolCore');
 
 process.stdout.write('\x1Bc');
 console.clear();
@@ -191,8 +192,8 @@ app.use('/v1/*', (req, res) => sendError(res, 404, {
 
 // === 健康检查 ===
 app.get('/health', (req, res) => {
-    // 检查bin/ipatool是否可用
-    const ipatoolPath = path.join(__dirname, 'bin/ipatool');
+    // 检查bin/ipatool是否可用（热更新后检查当前生效的副本）
+    const ipatoolPath = getIpatoolPath();
     if (!fs.existsSync(ipatoolPath)) {
         return res.status(500).json({ error: 'IPATool 未安装', message: '请检查IPATool是否在 /app/bin 目录下' });
     }
@@ -299,7 +300,7 @@ async function startHttpServer() {
                 console.warn('AAGUID 注册表预加载失败:', error.message);
             });
         }
-        await probeIpatoolVersion();
+        await initIpatoolCore();
     } catch (error) {
         console.error('服务启动初始化失败:', error);
         process.exit(1);

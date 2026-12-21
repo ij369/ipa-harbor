@@ -10,10 +10,11 @@ const {
     tryRefreshVersionMetadata,
 } = require('../../utils/versionMetadata');
 const database = require('../../utils/database');
+const { clearDownloadCache } = require('../../utils/downloadCache');
 const wsManager = require('../../utils/websocketServer');
 
 // 配置
-const IPATOOL_PATH = path.join(__dirname, '../../bin/ipatool');
+const { getIpatoolPath } = require('../../utils/ipatoolExec');
 const DATA_DIR = path.join(__dirname, '../../data');
 const MAX_CONCURRENT = parseInt(process.env.MAX_CONCURRENT_DOWNLOADS) || 2;
 const { KEYCHAIN_PASSPHRASE } = require('../../config/keychain');
@@ -34,6 +35,7 @@ class TaskManager {
         this.queue = [];
         this.progressTexts = new Map(); // 存储实时进度文本
         this.metadataPipelineGen = new Map(); // 按文件名跟踪 metadata 流程代数，删除/重下时可作废
+        this.queuePaused = false; // 清理下载缓存期间暂停从队列启动新下载
         this.processQueue();
     }
 
@@ -130,7 +132,7 @@ class TaskManager {
     // 处理队列
     processQueue() {
         setInterval(() => {
-            if (this.runningTasks.size < MAX_CONCURRENT && this.queue.length > 0) {
+            if (!this.queuePaused && this.runningTasks.size < MAX_CONCURRENT && this.queue.length > 0) {
                 const taskId = this.queue.shift();
                 this.startDownload(taskId);
             }
@@ -175,11 +177,11 @@ class TaskManager {
         task.fileName = fileName;
 
         // 用于调试 输出完整的执行命令
-        // console.log(`[DEBUG] 执行命令: ${IPATOOL_PATH} ${command.join(' ')}`);
+        // console.log(`[DEBUG] 执行命令: ${getIpatoolPath()} ${command.join(' ')}`);
 
         console.log(`开始下载任务: ${taskId}`);
 
-        const process = spawn(IPATOOL_PATH, command);
+        const process = spawn(getIpatoolPath(), command);
         task.processId = process.pid;
         this.runningTasks.set(taskId, process);
 
@@ -430,6 +432,67 @@ class TaskManager {
                 success: false,
                 message: `删除失败: ${error.message}`
             };
+        }
+    }
+
+    // 进行中（排队或下载）的任务
+    getActiveTasks() {
+        return Array.from(this.tasks.values()).filter(
+            (task) => task.status === TASK_STATUS.PENDING || task.status === TASK_STATUS.RUNNING
+        );
+    }
+
+    getActiveTaskCount() {
+        return this.getActiveTasks().length;
+    }
+
+    // 等待下载进程退出；超时后强制结束，避免进程仍在写入缓存
+    waitForProcessExit(proc, timeoutMs = 5000) {
+        if (proc.exitCode !== null || proc.signalCode !== null) {
+            return Promise.resolve();
+        }
+
+        return new Promise((resolve) => {
+            const forceKillTimer = setTimeout(() => {
+                proc.kill('SIGKILL');
+                // 强制结束后最多再等一小段时间，保证清理流程不会被挂起
+                setTimeout(resolve, 1000);
+            }, timeoutMs);
+
+            proc.once('close', () => {
+                clearTimeout(forceKillTimer);
+                resolve();
+            });
+        });
+    }
+
+    // 取消所有进行中（排队/下载）的任务，并等待下载进程完全退出
+    async cancelActiveDownloads() {
+        const activeTasks = this.getActiveTasks();
+        const exits = activeTasks
+            .map((task) => this.runningTasks.get(task.id))
+            .filter(Boolean)
+            .map((proc) => this.waitForProcessExit(proc));
+
+        // deleteTask 会终止进程、移出队列并删除任务对应的产物
+        activeTasks.forEach((task) => this.deleteTask(task.id));
+        await Promise.all(exits);
+
+        return activeTasks.length;
+    }
+
+    // 清理下载缓存：先取消所有进行中的下载，再删除缓存
+    async clearDownloadCache() {
+        // 暂停队列，避免清理期间有新下载启动并重新写入缓存
+        this.queuePaused = true;
+        try {
+            const canceledTaskCount = await this.cancelActiveDownloads();
+            const { removedCount, freedSize } = await clearDownloadCache();
+
+            console.log(`清理下载缓存: 取消 ${canceledTaskCount} 个任务, 删除 ${removedCount} 项, 释放 ${freedSize} 字节`);
+            return { canceledTaskCount, removedCount, freedSize };
+        } finally {
+            this.queuePaused = false;
         }
     }
 
